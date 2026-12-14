@@ -1,0 +1,51 @@
+# Puts a release's site on this repository's GitHub Pages: https://<owner>.github.io/idyll-lives-demo/.
+# The game's private repository builds the site, attaches it to a release here as `site.tar` and sends
+# a `site` repository_dispatch naming the release. By hand (Actions tab, or
+# `gh workflow run deploy.yml -R <owner>/idyll-lives-demo -f release=v0.16.0`) it puts any release's
+# site back, the newest release's if none is named. This file's source is .github/demo/ in the game's
+# repository: change it there and copy it here.
+name: Deploy the game
+
+on:
+  repository_dispatch:
+    types: [site]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The release whose site to deploy (empty for the newest)
+        required: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a second one waits rather than cancelling a deploy halfway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: The release's site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.event.client_payload.release || inputs.release }}
+        run: |
+          # (No release named: gh downloads the newest one's.)
+          gh release download $RELEASE -R "$GITHUB_REPOSITORY" -p site.tar -D "$RUNNER_TEMP"
+          mkdir site
+          tar -xf "$RUNNER_TEMP/site.tar" -C site
+          du -sh site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5
